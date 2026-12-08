@@ -324,7 +324,7 @@ it('expires paid website results after sixty minutes in both cache and database'
     Sanctum::actingAs(webV2User(balance: 1000));
     $payload = ['plate' => '30K12345', 'vehicle_type' => 'car'];
     $first = $this->postJson('/api/client/traffic-fines/lookup-v2', $payload)
-        ->assertOk()->assertJsonPath('data.is_latest', true)->json('data.created_cache');
+        ->assertOk()->assertJsonMissingPath('data.created_cache')->assertJsonPath('data.is_latest', true)->json('data.checked_at');
 
     expect(TrafficFineResult::query()->sole()->expires_at->timestamp - now()->timestamp)->toBe(3600);
     $this->travel(59)->minutes();
@@ -332,7 +332,7 @@ it('expires paid website results after sixty minutes in both cache and database'
         Cache::store('array')->flush();
     }
     $this->postJson('/api/client/traffic-fines/lookup-v2', $payload)
-        ->assertOk()->assertJsonPath('data.is_latest', true)->assertJsonPath('data.created_cache', $first);
+        ->assertOk()->assertJsonMissingPath('data.created_cache')->assertJsonPath('data.is_latest', true)->assertJsonPath('data.checked_at', $first);
     Http::assertSentCount(1);
 
     $this->travel(1)->minutes();

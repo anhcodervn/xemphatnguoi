@@ -2,6 +2,7 @@
 
 namespace App\Features\TrafficFine\Services;
 
+use App\Exceptions\ApiException;
 use App\Models\TrafficFineProvider;
 use App\Support\SettingStore;
 use Illuminate\Database\Eloquent\Collection;
@@ -43,6 +44,50 @@ class TrafficFineProviderSettingsService
     public function effectiveV2ApiVersion(): string
     {
         return $this->availability->isEnabled('v2') ? $this->v2ApiVersion() : 'v1';
+    }
+
+    /** @return array{v1: array{provider: string, api_version: string}, v2: array{provider: string, api_version: string}} */
+    public function routing(): array
+    {
+        $active = $this->activeName();
+
+        return [
+            'v1' => [
+                'provider' => $this->settingStore->getString('traffic_fine_route_v1_provider', $active),
+                'api_version' => $this->settingStore->getString('traffic_fine_route_v1_version', 'v1'),
+            ],
+            'v2' => [
+                'provider' => $this->settingStore->getString('traffic_fine_route_v2_provider', $active),
+                'api_version' => $this->v2ApiVersion(),
+            ],
+        ];
+    }
+
+    /** @param array<string, array{provider: ?string, api_version: string}> $routes */
+    public function updateRouting(array $routes): void
+    {
+        DB::transaction(function () use ($routes): void {
+            foreach (['v1', 'v2'] as $version) {
+                $this->settingStore->putString("traffic_fine_route_{$version}_provider", $routes[$version]['provider'] ?? '');
+            }
+
+            $this->settingStore->putString('traffic_fine_route_v1_version', $routes['v1']['api_version']);
+            $this->settingStore->putString(self::V2_API_VERSION_KEY, $routes['v2']['api_version']);
+        });
+    }
+
+    public function forProvider(string $provider): self
+    {
+        $settings = clone $this;
+        $settings->setResolvedActiveProvider($provider);
+
+        return $settings;
+    }
+
+    /** @return list<string> */
+    public function assignedVersions(string $provider): array
+    {
+        return array_keys(array_filter($this->routing(), fn (array $route): bool => $route['provider'] === $provider));
     }
 
     /** @return list<string> */
@@ -124,12 +169,15 @@ class TrafficFineProviderSettingsService
             ];
         }
 
+        $storedFields = $this->settingStore->getMany(collect(self::EDITABLE_FIELDS)
+            ->mapWithKeys(fn (string $field): array => [$this->settingKey($provider, $field) => (string) ($configuration[$field] ?? '')])
+            ->all());
+
         foreach (self::EDITABLE_FIELDS as $field) {
-            $default = $configuration[$field] ?? '';
-            $storedValue = $this->settingStore->getString($this->settingKey($provider, $field), (string) $default);
+            $storedValue = $storedFields[$this->settingKey($provider, $field)];
             $configuration[$field] = in_array($field, ['timeout', 'connect_timeout', 'retry_times', 'retry_sleep_ms'], true)
                 ? (int) $storedValue
-                : trim($storedValue);
+                : trim((string) $storedValue);
         }
 
         $configuration['token'] = trim($this->settingStore->getEncryptedString(
@@ -140,8 +188,11 @@ class TrafficFineProviderSettingsService
         return $configuration;
     }
 
-    /** @return array<string, mixed> */
-    public function adminConfiguration(string $provider): array
+    /**
+     * @param  list<string>|null  $assignedVersions
+     * @return array<string, mixed>
+     */
+    public function adminConfiguration(string $provider, ?array $assignedVersions = null): array
     {
         $configuration = $this->configuration($provider);
 
@@ -161,6 +212,9 @@ class TrafficFineProviderSettingsService
                 : 'not_configured',
             'url_configured' => filled($configuration['url'] ?? null),
             'credential_configured' => filled($configuration['token'] ?? null),
+            'assigned_versions' => $assignedVersions ?? $this->assignedVersions($provider),
+            'supported_versions' => isset($configuration['v2_driver']) || ($configuration['provider_driver'] ?? $provider) === 'xephatnguoi'
+                ? ['v1', 'v2'] : ['v1'],
         ];
     }
 
@@ -229,6 +283,10 @@ class TrafficFineProviderSettingsService
 
     public function delete(string $provider): bool
     {
+        if ($this->assignedVersions($provider) !== []) {
+            throw new ApiException('Nguồn đang được gán cho API. Hãy đổi phân luồng trước khi xoá.', 422);
+        }
+
         return DB::transaction(function () use ($provider): bool {
             $storedProvider = TrafficFineProvider::query()->where('name', $provider)->lockForUpdate()->first();
 

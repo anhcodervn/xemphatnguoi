@@ -11,6 +11,13 @@ use Illuminate\Validation\Rule;
 
 class StoreTrafficFineProviderRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        if (blank($this->input('url'))) {
+            $this->merge(['url' => config('traffic-fines.sources.'.$this->input('driver').'.allowed_urls.0')]);
+        }
+    }
+
     public function authorize(): bool
     {
         return true;

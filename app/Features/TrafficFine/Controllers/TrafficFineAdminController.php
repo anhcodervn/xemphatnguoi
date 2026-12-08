@@ -8,12 +8,14 @@ use App\Features\TrafficFine\Requests\AdminTrafficFineReportRequest;
 use App\Features\TrafficFine\Requests\StoreTrafficFineProviderRequest;
 use App\Features\TrafficFine\Requests\UpdateApiBillingSettingRequest;
 use App\Features\TrafficFine\Requests\UpdateTrafficFineProviderRequest;
+use App\Features\TrafficFine\Requests\UpdateTrafficFineRoutingRequest;
 use App\Features\TrafficFine\Services\ApiDocumentationSettingsService;
 use App\Features\TrafficFine\Services\ApiLookupAvailabilityService;
 use App\Features\TrafficFine\Services\ApiLookupBillingService;
 use App\Features\TrafficFine\Services\ApiUsageStatisticsService;
 use App\Features\TrafficFine\Services\CachedPlateService;
 use App\Features\TrafficFine\Services\TrafficFineProviderBalanceService;
+use App\Features\TrafficFine\Services\TrafficFineProviderOverviewService;
 use App\Features\TrafficFine\Services\TrafficFineProviderSettingsService;
 use App\Features\TrafficFine\Services\TrafficFineStatisticsService;
 use App\Http\Controllers\Controller;
@@ -106,8 +108,9 @@ class TrafficFineAdminController extends Controller
         ]);
     }
 
-    public function provider(TrafficFineProviderSettingsService $providerSettings): JsonResponse
+    public function provider(TrafficFineProviderSettingsService $providerSettings, TrafficFineProviderOverviewService $overview): JsonResponse
     {
+        $routing = $providerSettings->routing();
         $lastErrors = TrafficFineLookupLog::query()
             ->where('status', 'provider_error')
             ->whereNotNull('provider')
@@ -116,9 +119,10 @@ class TrafficFineAdminController extends Controller
             ->pluck('last_error_at', 'provider');
 
         $providers = collect($providerSettings->providerNames())
-            ->map(function (string $provider) use ($providerSettings, $lastErrors): array {
-                $configuration = $providerSettings->adminConfiguration($provider);
-                $lastError = $lastErrors->get($provider);
+            ->map(function (string $provider) use ($providerSettings, $lastErrors, $routing): array {
+                $assigned = array_keys(array_filter($routing, fn (array $route): bool => $route['provider'] === $provider));
+                $configuration = $providerSettings->adminConfiguration($provider, $assigned);
+                $lastError = collect([$lastErrors->get($provider), $lastErrors->get($provider.'_v2')])->filter()->sortDesc()->first();
                 $configuration['last_error'] = filled($lastError)
                     ? Carbon::parse((string) $lastError)->toISOString()
                     : null;
@@ -129,6 +133,7 @@ class TrafficFineAdminController extends Controller
 
         $activeProvider = $providerSettings->activeName();
         $activeConfiguration = $providers->firstWhere('name', $activeProvider);
+        $operations = $overview->today($providerSettings->providerNames());
 
         return response()->json([
             'status' => true,
@@ -136,6 +141,13 @@ class TrafficFineAdminController extends Controller
                 'active_provider' => $activeProvider !== '' ? $activeProvider : null,
                 'drivers' => $providerSettings->driverNames(),
                 'providers' => $providers->all(),
+                'routing' => $routing,
+                'driver_options' => collect($providerSettings->driverNames())->map(fn (string $driver): array => [
+                    'name' => $driver,
+                    'label' => config("traffic-fines.sources.{$driver}.label", $driver),
+                    'url' => config("traffic-fines.sources.{$driver}.allowed_urls.0", ''),
+                ])->all(),
+                'operations' => $operations,
                 ...($activeConfiguration ?? [
                     'name' => '',
                     'enabled' => false,
@@ -143,6 +155,17 @@ class TrafficFineAdminController extends Controller
                 ]),
             ],
         ]);
+    }
+
+    public function updateProviderRouting(
+        UpdateTrafficFineRoutingRequest $request,
+        TrafficFineProviderSettingsService $providerSettings,
+    ): JsonResponse {
+        $providerSettings->updateRouting($request->validated());
+
+        return response()->json(['status' => true, 'message' => 'Đã lưu phân luồng API.', 'data' => [
+            'routing' => $providerSettings->routing(),
+        ]]);
     }
 
     public function storeProvider(
@@ -169,9 +192,7 @@ class TrafficFineAdminController extends Controller
 
         return response()->json([
             'status' => true,
-            'message' => $request->boolean('enabled')
-                ? 'Đã bật provider. Các provider khác đã được tắt.'
-                : 'Đã cập nhật và tắt provider.',
+            'message' => 'Đã cập nhật cấu hình nguồn dữ liệu.',
             'data' => [
                 'active_provider' => $providerSettings->activeName() ?: null,
                 'provider' => $providerSettings->adminConfiguration($provider),

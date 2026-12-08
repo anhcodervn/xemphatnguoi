@@ -3,11 +3,9 @@
 namespace App\Features\TrafficFine\Services;
 
 use App\Features\TrafficFine\DTOs\TrafficFineLookupResponseDto;
-use App\Features\TrafficFine\Services\Source\TrafficFineSourceInterface;
-use App\Features\TrafficFine\Services\Source\Xephatnguoi\XephatnguoiV2Source;
+use App\Features\TrafficFine\Services\Source\TrafficFineSourceRegistry;
 use App\Models\User;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
-use Illuminate\Contracts\Container\Container;
 
 class TrafficFineV2LookupService
 {
@@ -15,14 +13,12 @@ class TrafficFineV2LookupService
 
     public function __construct(
         LicensePlateNormalizer $normalizer,
-        XephatnguoiV2Source $source,
+        TrafficFineSourceRegistry $sources,
         CacheFactory $cache,
-        TrafficFineProviderSettingsService $providerSettings,
-        Container $container,
     ) {
         $this->lookupService = new TrafficFineLookupService(
             $normalizer,
-            $providerSettings->effectiveV2ApiVersion() === 'v2' ? $source : $container->make(TrafficFineSourceInterface::class),
+            $sources->resolveForVersion('v2'),
             $cache,
             'v2',
             true,

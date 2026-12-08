@@ -26,7 +26,6 @@ type LookupData = {
     unknown_status_count: number;
     violations: LookupViolation[];
     checked_at: string;
-    created_cache: string;
     is_latest: boolean;
 };
 
@@ -463,7 +462,7 @@ const renderResult = (container: HTMLElement, data: LookupData, resultUrlTemplat
     const updatedAt = element('span', 'inline-flex items-center gap-1.5');
     updatedAt.append(
         svgIcon('M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9Zm0 4v5l3 2', 'shrink-0 text-slate-400', 'h-4 w-4'),
-        element('span', '', data.is_latest ? 'Thông tin mới nhất' : `Kết quả tra cứu lúc: ${formatDateTime(data.created_cache ?? data.checked_at)}`),
+        element('span', '', data.is_latest ? 'Thông tin mới nhất' : `Kết quả tra cứu lúc: ${formatDateTime(data.checked_at)}`),
     );
     const lookupAgain = element(
         'a',

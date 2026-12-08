@@ -32,7 +32,7 @@ beforeEach(function (): void {
     Http::preventStrayRequests();
 });
 
-it('routes v2 to provider v1 with v2 billing independently of the public v1 gateway', function (bool $v1Enabled): void {
+it('routes v2 to provider v1 with v2 billing independently of the public v1 gateway', function (bool $v1Enabled, string $vehicleType, int $providerType): void {
     $this->freezeTime();
     config([
         'traffic-fines.sources.xephatnguoi.url' => 'https://api.xephatnguoi.com/v1/search',
@@ -41,10 +41,10 @@ it('routes v2 to provider v1 with v2 billing independently of the public v1 gate
     app(ApiLookupAvailabilityService::class)->update(v1Enabled: $v1Enabled, v2Enabled: true);
     app(SettingStore::class)->putString(TrafficFineProviderSettingsService::V2_API_VERSION_KEY, 'v1');
     Http::fake(['https://api.xephatnguoi.com/v1/search*' => Http::response([
-        'status' => 'success', 'plate' => '30K12345', 'type' => 1, 'data' => [], 'total' => 0,
+        'status' => 'success', 'plate' => '61AA16152', 'type' => $providerType, 'data' => [], 'total' => 0,
     ])]);
     $account = trafficFineV2Account();
-    $this->withHeaders($account['headers'])->getJson('/api/v2/lookup?plate=30K12345&vehicle_type=car')
+    $this->withHeaders($account['headers'])->getJson('/api/v2/lookup?plate=61AA16152&vehicle_type='.$vehicleType)
         ->assertOk()->assertJsonPath('data.is_latest', true);
 
     expect((float) $account['user']->wallet()->firstOrFail()->balance)->toBe(350.0)
@@ -53,9 +53,14 @@ it('routes v2 to provider v1 with v2 billing independently of the public v1 gate
         ->and(TrafficFineResult::query()->sole()->api_version)->toBe('v2')
         ->and(TrafficFineResult::query()->sole()->expires_at->timestamp - now()->timestamp)->toBe(3600);
     Http::assertSentCount(1);
-})->with([true, false]);
+    Http::assertSent(fn (Request $request): bool => $request['type'] === $providerType && $request['plate'] === '61AA16152');
+})->with([true, false])->with([
+    'car' => ['car', 1],
+    'motorbike' => ['motorbike', 2],
+    'electric motorbike' => ['electric_motorbike', 3],
+]);
 
-it('returns provider v1 results when v2 is disabled even with a cached v2 provider error', function (bool $storedSetting): void {
+it('returns provider v1 results when v2 is disabled even with a cached v2 provider error', function (bool $storedSetting, string $vehicleType, int $providerType): void {
     config([
         'traffic-fines.sources.xephatnguoi.url' => 'https://api.xephatnguoi.com/v1/search',
         'traffic-fines.billing.api_request_cost' => 7,
@@ -65,22 +70,28 @@ it('returns provider v1 results when v2 is disabled even with a cached v2 provid
     } else {
         config(['traffic-fines.public_api.v2_enabled' => false]);
     }
-    Cache::store('array')->put('traffic_fine_error:v2:xephatnguoi_v2:car:30K12345', ['status' => 'provider_error'], 60);
+    Cache::store('array')->put('traffic_fine_error:v2:xephatnguoi_v2:'.$vehicleType.':61AA16152', ['status' => 'provider_error'], 60);
     Http::fake(['https://api.xephatnguoi.com/v1/search*' => Http::response([
-        'status' => 'success', 'plate' => '30K12345', 'type' => 1, 'data' => [], 'total' => 0,
+        'status' => 'success', 'plate' => '61AA16152', 'type' => $providerType, 'data' => [], 'total' => 0,
     ])]);
     $account = trafficFineV2Account();
 
-    $this->withHeaders($account['headers'])->getJson('/api/v2/lookup?plate=30K12345&vehicle_type=car')
-        ->assertOk()->assertJsonPath('success', true)->assertJsonPath('data.plate', '30K12345');
+    $this->withHeaders($account['headers'])->getJson('/api/v2/lookup?plate=61AA16152&vehicle_type='.$vehicleType)
+        ->assertOk()->assertJsonPath('success', true)->assertJsonPath('data.plate', '61AA16152')
+        ->assertJsonPath('data.vehicle_type', $vehicleType);
 
     Http::assertSentCount(1);
-    Http::assertSent(fn (Request $request): bool => str_starts_with($request->url(), 'https://api.xephatnguoi.com/v1/search'));
+    Http::assertSent(fn (Request $request): bool => str_starts_with($request->url(), 'https://api.xephatnguoi.com/v1/search')
+        && $request['type'] === $providerType && $request['plate'] === '61AA16152');
     expect(TrafficFineResult::query()->sole()->provider)->toBe('xephatnguoi')
         ->and(TrafficFineLookupLog::query()->sole()->api_version)->toBe('v2')
         ->and((float) ApiLog::query()->sole()->provider_cost)->toBe(7.0)
         ->and((float) $account['user']->wallet()->firstOrFail()->balance)->toBe(350.0);
-})->with(['stored setting' => true, 'configuration default' => false]);
+})->with(['stored setting' => true, 'configuration default' => false])->with([
+    'car' => ['car', 1],
+    'motorbike' => ['motorbike', 2],
+    'electric motorbike' => ['electric_motorbike', 3],
+]);
 
 it('keeps v2 api in maintenance when both versions are disabled', function (): void {
     app(ApiLookupAvailabilityService::class)->update(v1Enabled: false, v2Enabled: false);
@@ -141,8 +152,38 @@ function fakeSuccessfulTrafficFineV2Response(): void
     ]);
 }
 
-it('uses only xephatnguoi v2 and charges 150 dong for each successful request', function (): void {
+it('keeps the public price and records upstream v2 cost for independently routed APIs', function (string $version, int $price): void {
+    config(['traffic-fines.sources.traloixe.token' => 'routed-token', 'traffic-fines.billing.api_request_price' => 20]);
+    app(TrafficFineProviderSettingsService::class)->updateRouting([
+        'v1' => ['provider' => 'traloixe', 'api_version' => 'v2'],
+        'v2' => ['provider' => 'traloixe', 'api_version' => 'v2'],
+    ]);
+    Http::fake(['https://traloixe.vn/api/v2/search*' => Http::response([
+        'status' => 'success', 'plate' => '30K12345', 'total' => 0, 'data' => [],
+    ])]);
+    $account = trafficFineV2Account();
+    $this->getJson("/api/{$version}/lookup?plate=30K12345&vehicle_type=car", $account['headers'])->assertOk();
+    expect((float) $account['user']->wallet()->firstOrFail()->balance)->toBe((float) (500 - $price))
+        ->and((float) ApiLog::query()->sole()->unit_price)->toBe((float) $price)
+        ->and((float) ApiLog::query()->sole()->provider_cost)->toBe(90.0);
+    Http::assertSentCount(1);
+})->with([['v1', 20], ['v2', 150]]);
+
+it('does not charge when an API has no assigned provider', function (string $version): void {
+    app(TrafficFineProviderSettingsService::class)->updateRouting([
+        'v1' => ['provider' => null, 'api_version' => 'v1'],
+        'v2' => ['provider' => null, 'api_version' => 'v2'],
+    ]);
+    $account = trafficFineV2Account();
+    $this->getJson("/api/{$version}/lookup?plate=30K12345&vehicle_type=car", $account['headers'])
+        ->assertServiceUnavailable()->assertJsonPath('status', 'provider_error');
+    expect((float) $account['user']->wallet()->firstOrFail()->balance)->toBe(500.0);
+    Http::assertNothingSent();
+})->with(['v1', 'v2']);
+
+it('uses the independently assigned xephatnguoi v2 and charges 150 dong for each successful request', function (): void {
     app(SettingStore::class)->putString(TrafficFineProviderSettingsService::ACTIVE_PROVIDER_KEY, 'another_provider');
+    app(SettingStore::class)->putString('traffic_fine_route_v2_provider', 'xephatnguoi');
     fakeSuccessfulTrafficFineV2Response();
     $account = trafficFineV2Account();
 
@@ -150,13 +191,15 @@ it('uses only xephatnguoi v2 and charges 150 dong for each successful request', 
         ->getJson('/api/v2/lookup?plate=30K12345&vehicle_type=car')
         ->assertOk()
         ->assertJsonMissingPath('cached')
+        ->assertJsonMissingPath('data.created_cache')
         ->assertJsonPath('data.plate', '30K12345')
         ->assertJsonPath('data.vehicle_type', 'car');
 
     $this->withHeaders($account['headers'])
         ->getJson('/api/v2/lookup?plate=30K12345&vehicle_type=car')
         ->assertOk()
-        ->assertJsonMissingPath('cached');
+        ->assertJsonMissingPath('cached')
+        ->assertJsonMissingPath('data.created_cache');
 
     Http::assertSentCount(1);
     Http::assertSent(function (Request $request): bool {

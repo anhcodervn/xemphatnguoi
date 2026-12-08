@@ -233,12 +233,20 @@ export type AdminProviderStatus = {
     credential_configured: boolean;
     last_error: string | null;
     token?: string;
+    assigned_versions: Array<'v1' | 'v2'>;
+    supported_versions: Array<'v1' | 'v2'>;
 };
+
+export type ProviderRouting = Record<'v1' | 'v2', { provider: string; api_version: 'v1' | 'v2' }>;
+export type ProviderMetrics = { requests: number; errors: number; success_rate: number | null; latency_ms: number | null };
 
 export type AdminProviderOverview = {
     active_provider: string | null;
     drivers: string[];
     providers: AdminProviderStatus[];
+    routing: ProviderRouting;
+    driver_options: Array<{ name: string; label: string; url: string }>;
+    operations: { from: string; to: string; summary: ProviderMetrics; providers: Record<string, ProviderMetrics> };
 };
 
 export type AdminProviderUpdate = Pick<AdminProviderStatus, 'enabled' | 'url' | 'timeout' | 'connect_timeout' | 'retry_times' | 'retry_sleep_ms'> & {
@@ -294,6 +302,9 @@ export const adminTrafficFineService = {
     },
     async updateProvider(provider: string, payload: AdminProviderUpdate): Promise<void> {
         await api.patch(`/api/admin-api/traffic-fines/provider/${encodeURIComponent(provider)}`, payload);
+    },
+    async updateProviderRouting(payload: ProviderRouting): Promise<void> {
+        await api.put('/api/admin-api/traffic-fines/provider-routing', payload);
     },
     async createProvider(payload: AdminProviderStore): Promise<AdminProviderStatus> {
         const response = await api.post('/api/admin-api/traffic-fines/provider', payload);

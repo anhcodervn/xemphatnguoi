@@ -58,6 +58,7 @@ Route::prefix('admin-api/traffic-fines')
         Route::get('/logs', [TrafficFineAdminController::class, 'logs'])->name('logs');
         Route::get('/provider', [TrafficFineAdminController::class, 'provider'])->name('provider');
         Route::post('/provider', [TrafficFineAdminController::class, 'storeProvider'])->name('provider.store');
+        Route::put('/provider-routing', [TrafficFineAdminController::class, 'updateProviderRouting'])->name('provider.routing');
         Route::get('/provider/{provider}/balance', [TrafficFineAdminController::class, 'providerBalance'])
             ->middleware('throttle:10,1')
             ->name('provider.balance');

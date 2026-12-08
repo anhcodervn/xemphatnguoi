@@ -7,11 +7,12 @@ use Tests\TestCase;
 
 pest()->extend(TestCase::class);
 
-it('preserves checked_at and cache time in every response', function (bool $cached): void {
+it('preserves checked_at and hides internal cache metadata in every response', function (bool $cached): void {
     config(['app.timezone' => 'Asia/Ho_Chi_Minh']);
     $this->travelTo(CarbonImmutable::parse('2026-10-31T03:31:54.803743Z'));
     $result = TrafficFineLookupResultDataDto::fromArray([
         'checked_at' => '2026-10-30T03:31:54.803743Z',
+        'created_cache' => '2026-10-31T03:31:54.803743Z',
     ]);
     $response = new TrafficFineLookupResponseDto(data: $result, cached: $cached);
 
@@ -20,7 +21,9 @@ it('preserves checked_at and cache time in every response', function (bool $cach
     $this->travel(1)->minutes();
 
     expect($response->toArray()['data']['checked_at'])->toBe('2026-10-30T10:31:54.803743+07:00')
-        ->and($response->toArray()['data']['created_cache'])->toBe('2026-10-30T10:31:54.803743+07:00')
+        ->and($response->toArray()['data'])->not->toHaveKey('created_cache')
+        ->and($response->toArray())->not->toHaveKey('cached')
+        ->and($result->toArray()['created_cache'])->toBe('2026-10-31T10:31:54.803743+07:00')
         ->and($response->toArray()['data']['is_latest'])->toBeFalse()
         ->and($result->checkedAt->toISOString())->toBe('2026-10-30T03:31:54.803743Z');
 })->with([false, true]);

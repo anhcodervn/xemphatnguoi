@@ -1,13 +1,16 @@
 <?php
 
-it('exposes exclusive provider controls through the admin page and service', function (): void {
+it('exposes independent API routing and provider account controls through the admin page and service', function (): void {
     $projectRoot = dirname(__DIR__, 2);
     $page = file_get_contents($projectRoot.'/resources/js/pages/admin/traffic-fines/ProviderPage.vue');
     $service = file_get_contents($projectRoot.'/resources/js/services/admin-traffic-fine.service.ts');
 
     expect($page)
-        ->toContain("import DataTable from '@/components/shared/DataTable/index.vue'")
         ->toContain("import Modal from '@/components/shared/Modal/index.vue'")
+        ->toContain('saveRouting')
+        ->toContain('routingDirty')
+        ->toContain('formErrors')
+        ->toContain('Phân luồng API')
         ->toContain('openCreateModal')
         ->toContain('deleteProvider')
         ->toContain('loadBalance')

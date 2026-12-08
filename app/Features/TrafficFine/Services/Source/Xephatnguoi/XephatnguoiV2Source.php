@@ -26,7 +26,7 @@ final class XephatnguoiV2Source implements TrafficFineSourceInterface
 
     public function name(): string
     {
-        return 'xephatnguoi_v2';
+        return $this->providerSettings->activeName().'_v2';
     }
 
     public function lookup(string $normalizedPlate, VehicleType $vehicleType): TrafficFineLookupResultDataDto
@@ -40,7 +40,7 @@ final class XephatnguoiV2Source implements TrafficFineSourceInterface
 
     private function lookupV2(string $normalizedPlate, VehicleType $vehicleType): TrafficFineLookupResultDataDto
     {
-        $configuration = $this->providerSettings->configuration('xephatnguoi');
+        $configuration = $this->providerSettings->configuration($this->providerSettings->activeName());
         $url = trim((string) config('traffic-fines.api_v2.url', ''));
         $token = trim((string) ($configuration['token'] ?? ''));
         $sourceVehicleType = $configuration['vehicle_types'][$vehicleType->value] ?? null;

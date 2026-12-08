@@ -41,8 +41,7 @@ it('lists separately configured providers and never exposes their tokens', funct
         ->assertJsonPath('data.active_provider', 'xephatnguoi')
         ->assertJsonPath('data.providers.0.name', 'xephatnguoi')
         ->assertJsonPath('data.providers.0.enabled', true)
-        ->assertJsonPath('data.providers.1.name', 'backup')
-        ->assertJsonPath('data.providers.1.enabled', false)
+        ->assertJsonFragment(['name' => 'backup', 'enabled' => false])
         ->assertJsonMissingPath('data.providers.0.token')
         ->assertJsonMissingPath('data.providers.1.token');
 
@@ -72,7 +71,7 @@ it('activates only one provider at a time and stores credentials encrypted', fun
         ->assertOk()
         ->assertJsonPath('data.active_provider', 'backup')
         ->assertJsonPath('data.providers.0.enabled', false)
-        ->assertJsonPath('data.providers.1.enabled', true);
+        ->assertJsonFragment(['name' => 'backup', 'enabled' => true]);
 
     $storedToken = Setting::query()
         ->where('key', 'traffic_fine_provider_backup_token')
@@ -210,6 +209,8 @@ it('creates and deletes a managed provider through the admin API', function (): 
         ->and(app(TrafficFineProviderSettingsService::class)->activeName())->toBe('xephatnguoi_phu')
         ->and(app(TrafficFineSourceRegistry::class)->resolve()->name())->toBe('xephatnguoi_phu');
 
+    $this->deleteJson('/api/admin-api/traffic-fines/provider/xephatnguoi_phu')->assertUnprocessable();
+    app(TrafficFineProviderSettingsService::class)->update('xephatnguoi_phu', [...$payload, 'enabled' => false]);
     $this->deleteJson('/api/admin-api/traffic-fines/provider/xephatnguoi_phu')->assertOk();
 
     expect(TrafficFineProvider::query()->where('name', 'xephatnguoi_phu')->exists())->toBeFalse()

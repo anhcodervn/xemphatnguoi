@@ -1,5 +1,7 @@
 <?php
 
+use App\Features\TrafficFine\Services\Source\Traloixe\TraloixeSource;
+use App\Features\TrafficFine\Services\Source\Traloixe\TraloixeV2Source;
 use App\Features\TrafficFine\Services\Source\Xephatnguoi\XephatnguoiSource;
 
 return [
@@ -24,6 +26,23 @@ return [
                 'motorbike' => 2,
                 'electric_motorbike' => 3,
             ],
+        ],
+        'traloixe' => [
+            'label' => 'Traloixe API',
+            'driver' => TraloixeSource::class,
+            'v2_driver' => TraloixeV2Source::class,
+            'priority' => 2,
+            'url' => env('TRALOIXE_API_URL', 'https://traloixe.vn/api/v1/search'),
+            'allowed_urls' => ['https://traloixe.vn/api/v1/search'],
+            'v2_url' => 'https://traloixe.vn/api/v2/search',
+            'balance_url' => 'https://traloixe.vn/api/v1/balance',
+            'allowed_balance_urls' => ['https://traloixe.vn/api/v1/balance'],
+            'token' => env('TRALOIXE_API_TOKEN'),
+            'timeout' => (int) env('TRALOIXE_TIMEOUT', 10),
+            'connect_timeout' => (int) env('TRALOIXE_CONNECT_TIMEOUT', 3),
+            'retry_times' => (int) env('TRALOIXE_RETRY_TIMES', 2),
+            'retry_sleep_ms' => (int) env('TRALOIXE_RETRY_SLEEP_MS', 200),
+            'vehicle_types' => ['car' => 1, 'motorbike' => 2, 'electric_motorbike' => 3],
         ],
     ],
 

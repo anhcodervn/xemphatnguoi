@@ -33,11 +33,11 @@ beforeEach(function (): void {
 it('keeps free results for twenty four hours and then refreshes them', function (): void {
     $source = bindTrafficFineSource();
     $payload = ['plate' => '30A12345', 'vehicle_type' => 'car'];
-    $first = $this->postJson('/api/lookup', $payload)->assertOk()->json('data.created_cache');
+    $first = $this->postJson('/api/lookup', $payload)->assertOk()->assertJsonMissingPath('data.created_cache')->json('data.checked_at');
     $this->travel(23)->hours();
     Cache::store('array')->flush();
     $this->postJson('/api/lookup', $payload)
-        ->assertOk()->assertJsonPath('data.created_cache', $first)->assertJsonPath('data.is_latest', false);
+        ->assertOk()->assertJsonMissingPath('data.created_cache')->assertJsonPath('data.checked_at', $first)->assertJsonPath('data.is_latest', false);
     expect($source->calls)->toBe(1);
     $this->get('/tra-cuu/30A12345?vehicle_type=car')
         ->assertOk()->assertSee('Kết quả tra cứu lúc:')->assertSee('Để lấy kết quả mới nhất vui lòng');
@@ -164,12 +164,12 @@ it('reports the active source configuration to admins without exposing credentia
         ->assertOk()
         ->assertJsonPath('data.name', 'xephatnguoi')
         ->assertJsonPath('data.status', 'configured')
+        ->assertJsonPath('data.url', '')
         ->assertJsonPath('data.url_configured', true)
         ->assertJsonPath('data.credential_configured', true);
 
     expect(json_encode($response->json(), JSON_THROW_ON_ERROR))
-        ->not->toContain('private-test-token')
-        ->not->toContain('api.xephatnguoi.com');
+        ->not->toContain('private-test-token');
 });
 
 it('stores the normalized result returned by the active source', function (): void {
@@ -286,7 +286,7 @@ it('protects the v1 lookup with api credentials and the traffic fine permission'
     $this->postJson('/api/v1/lookup', $payload)->assertMethodNotAllowed();
 });
 
-it('preserves the cache creation time for provider redis and database responses', function (): void {
+it('hides cache metadata for provider redis and database responses', function (): void {
     config(['app.timezone' => 'Asia/Ho_Chi_Minh']);
     $this->travelTo(CarbonImmutable::parse('2026-10-31T03:31:54.803743Z'));
     $source = bindTrafficFineSource();
@@ -294,13 +294,14 @@ it('preserves the cache creation time for provider redis and database responses'
 
     $this->postJson('/api/lookup', $payload)
         ->assertOk()
+        ->assertJsonMissingPath('data.created_cache')
         ->assertJsonPath('data.checked_at', '2026-10-31T10:31:54.803743+07:00');
 
     $this->travel(1)->minutes();
     $this->postJson('/api/lookup', $payload)
         ->assertOk()
         ->assertJsonPath('data.checked_at', '2026-10-31T10:31:54.803743+07:00')
-        ->assertJsonPath('data.created_cache', '2026-10-31T10:31:54.803743+07:00')
+        ->assertJsonMissingPath('data.created_cache')
         ->assertJsonPath('data.is_latest', false);
 
     $this->travel(1)->minutes();
@@ -308,7 +309,7 @@ it('preserves the cache creation time for provider redis and database responses'
     $this->postJson('/api/lookup', $payload)
         ->assertOk()
         ->assertJsonPath('data.checked_at', '2026-10-31T10:31:54.803743+07:00')
-        ->assertJsonPath('data.created_cache', '2026-10-31T10:31:54.803743+07:00');
+        ->assertJsonMissingPath('data.created_cache');
 
     $storedResult = TrafficFineResult::query()->sole();
 

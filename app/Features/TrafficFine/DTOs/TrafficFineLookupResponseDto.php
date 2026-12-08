@@ -14,9 +14,12 @@ final class TrafficFineLookupResponseDto
      */
     public function toArray(): array
     {
+        $data = $this->data->toArray();
+        unset($data['created_cache']);
+
         return [
             'success' => true,
-            'data' => $this->data->toArray(),
+            'data' => $data,
         ];
     }
 }
